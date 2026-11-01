@@ -7,8 +7,14 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 
 class MainActivity : AppCompatActivity() {
+
+    /** Mise à jour depuis ayneha.org : tirer l'écran vers le bas (voir MiseAJourUi.kt). */
+    private lateinit var maj: MiseAJourUi
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -28,5 +34,23 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<android.widget.TextView>(R.id.fontSupportWarning).visibility =
             if (DeviceFontSupport.isNativelySupported()) android.view.View.GONE else android.view.View.VISIBLE
+
+        maj = MiseAJourUi(
+            this,
+            accent = ContextCompat.getColor(this, R.color.accent_color),
+            fond = ContextCompat.getColor(this, R.color.composition_bg),
+            encre = ContextCompat.getColor(this, R.color.text_primary),
+            police = ResourcesCompat.getFont(this, R.font.ayneha_pro)
+        )
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        maj.surToucher(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::maj.isInitialized) maj.surReprise()
     }
 }
