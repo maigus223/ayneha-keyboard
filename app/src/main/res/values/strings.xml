@@ -5,7 +5,7 @@
     <string name="enable_keyboard">Activer le clavier AYNEHA</string>
     <string name="test_keyboard">Tester le clavier</string>
     <string name="open_settings">Réglages</string>
-    <string name="onboarding_text">Système d\'écriture AYNEHA — clavier Songhay, disposition 10-10-7, pur RTL.</string>
+    <string name="onboarding_text">Système d\'écriture AYNEHA - clavier Songhay, disposition 10-10-7, pur RTL.</string>
     <string name="share_button_desc">Partager le texte en image</string>
     <string name="share_chooser_title">Partager en AYNEHA</string>
     <string name="share_empty_warning">Écris d\'abord un texte à partager</string>

@@ -16,14 +16,19 @@ class AynehaInputMethodService : InputMethodService(), KeyboardActionListener {
     private lateinit var keyboardView: AynehaKeyboardView
     private lateinit var toolbarView: AynehaToolbarView
     private var config: KeyboardConfig? = null
+    /** Aide à la saisie coupée dans les champs de mot de passe. */
+    private var aideActive = true
 
     companion object {
         private const val TOOLBAR_HEIGHT_DP = 40f
         private const val KEYBOARD_HEIGHT_DP = 280f
+        /** Unités UTF-16 lues avant le curseur pour trouver le mot en cours (40 lettres AYNEHA). */
+        private const val MOT_MAX_UNITES = 160
     }
 
     override fun onCreateInputView(): View {
         config = KeyboardConfigLoader.load(this)
+        AynehaSuggestions.charger(this)
 
         val prefs = getSharedPreferences(AynehaPrefs.PREFS_NAME, MODE_PRIVATE)
         val haptic = prefs.getBoolean(AynehaPrefs.KEY_HAPTIC, true)
@@ -35,11 +40,8 @@ class AynehaInputMethodService : InputMethodService(), KeyboardActionListener {
 
         toolbarView = AynehaToolbarView(this).apply {
             hapticEnabled = haptic
-            onSettings = { openSettings() }
-            onSwitchView = { targetView ->
-                keyboardView.switchToView(targetView)
-                onSwitchView(targetView)
-            }
+            onSuggestion = { choisirMot(it) }
+            onSuggestionLongue = { AynehaSuggestions.oublier(it.mot); majSuggestions() }
         }
 
         // The keyboard draws its own manual right-to-left key placement (see
@@ -62,17 +64,71 @@ class AynehaInputMethodService : InputMethodService(), KeyboardActionListener {
         return container
     }
 
-    private fun openSettings() {
-        val intent = Intent(this, SettingsActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        startActivity(intent)
-    }
-
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         // Always resume on the alphabet page when a new field is focused.
         keyboardView.switchToView("alphabet")
+        val variation = (info?.inputType ?: 0) and android.text.InputType.TYPE_MASK_VARIATION
+        aideActive = variation != android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD &&
+            variation != android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD &&
+            variation != android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD &&
+            variation != android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        majSuggestions()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        majSuggestions()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        if (::toolbarView.isInitialized) toolbarView.suggestions = emptyList()
+    }
+
+    // -----------------------------------------------------------------
+    // Aide à la saisie
+    // -----------------------------------------------------------------
+
+    /** Met à jour les mots proposés d'après le mot AYNEHA juste avant le curseur (curseur déplacé, nouveau champ). */
+    private fun majSuggestions() {
+        if (!::toolbarView.isInitialized) return
+        val ic = currentInputConnection
+        if (!aideActive || ic == null || !ic.getSelectedText(0).isNullOrEmpty()) {
+            toolbarView.suggestions = emptyList(); return
+        }
+        val avant = ic.getTextBeforeCursor(MOT_MAX_UNITES, 0) ?: ""
+        afficherPour(AynehaSuggestions.motEnCours(avant).first)
+    }
+
+    /** Montre les mots qui commencent par [mot] (barre vide si [mot] est vide). */
+    private fun afficherPour(mot: String) {
+        if (!::toolbarView.isInitialized) return
+        toolbarView.suggestions = if (aideActive) AynehaSuggestions.proposer(mot) else emptyList()
+    }
+
+    /**
+     * Texte avant le curseur lu AVANT une modification. Certains champs (ex. ceux de Jetpack Compose,
+     * comme dans AYNEHA Carnet) ne montrent la lettre tout juste écrite qu'un peu plus tard : on calcule
+     * donc le mot en cours à partir du texte d'avant + ce que le clavier écrit, sans attendre le champ.
+     */
+    private fun texteAvant(): String =
+        currentInputConnection?.getTextBeforeCursor(MOT_MAX_UNITES, 0)?.toString() ?: ""
+
+    /** Remplace le mot en cours par le mot choisi, suivi d'une espace. */
+    private fun choisirMot(p: MotPropose) {
+        val ic = currentInputConnection ?: return
+        val avant = ic.getTextBeforeCursor(MOT_MAX_UNITES, 0) ?: ""
+        val (_, unites) = AynehaSuggestions.motEnCours(avant)
+        ic.beginBatchEdit()
+        if (unites > 0) ic.deleteSurroundingText(unites, 0)
+        ic.commitText(AynehaSuggestions.envelopper(p.mot) + " ", 1)
+        ic.endBatchEdit()
+        if (aideActive) AynehaSuggestions.apprendre(p.mot)
+        toolbarView.suggestions = emptyList()
     }
 
     // Android's default IME behaviour switches to a full-screen "extract view" for certain
@@ -86,11 +142,17 @@ class AynehaInputMethodService : InputMethodService(), KeyboardActionListener {
     // -----------------------------------------------------------------
 
     override fun onText(text: String) {
+        val avant = texteAvant()
+        val lettre = AynehaSuggestions.continueLeMot(text)
+        // Fin d'un mot (espace, ponctuation...) : le mot AYNEHA qui vient d'être tapé va au dictionnaire personnel.
+        if (!lettre && aideActive) AynehaSuggestions.apprendre(AynehaSuggestions.motEnCours(avant).first)
         currentInputConnection?.commitText(text, 1)
+        afficherPour(if (lettre) AynehaSuggestions.motEnCours(avant + text).first else "")
     }
 
     override fun onAction(action: String) {
         val ic = currentInputConnection ?: return
+        val avant = texteAvant()
         when (action) {
             "backspace" -> {
                 // Delete one character before the cursor. For AYNEHA glyphs this is the
@@ -100,17 +162,24 @@ class AynehaInputMethodService : InputMethodService(), KeyboardActionListener {
                 val selected = ic.getSelectedText(0)
                 if (!selected.isNullOrEmpty()) {
                     ic.commitText("", 1)
+                    majSuggestions()
                 } else {
                     val before = ic.getTextBeforeCursor(AynehaKeyboardEditing.MAX_WRAPPER_UNITS, 0) ?: ""
-                    ic.deleteSurroundingText(AynehaKeyboardEditing.backspaceLength(before), 0)
+                    val n = AynehaKeyboardEditing.backspaceLength(before)
+                    ic.deleteSurroundingText(n, 0)
+                    // Mot en cours après l'effacement, calculé sur le texte d'avant (voir texteAvant).
+                    afficherPour(AynehaSuggestions.motEnCours(avant.dropLast(n.coerceAtMost(avant.length))).first)
                 }
             }
             "enter" -> {
+                if (aideActive) AynehaSuggestions.apprendre(AynehaSuggestions.motEnCours(avant).first)
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                afficherPour("")
             }
         }
     }
+
 
     override fun onSwitchView(targetView: String) {
         // AynehaKeyboardView already swapped its own displayed layout; nothing else to do

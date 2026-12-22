@@ -11,8 +11,8 @@ android {
         applicationId = "com.maigus.ayneha"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "2.5.0"
+        versionCode = 6
+        versionName = "2.6.0"
     }
 
     buildTypes {
@@ -39,4 +39,5 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    testImplementation("junit:junit:4.13.2")
 }

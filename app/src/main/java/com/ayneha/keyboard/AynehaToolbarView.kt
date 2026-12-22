@@ -6,7 +6,6 @@ package com.ayneha.keyboard
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
@@ -17,128 +16,90 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 
 /**
- * Persistent toolbar pinned above the key grid on every page (LETTRES/SYMBOLES/NUMERIQUE/EMOJI
- * in the mockup): réglages (settings), bascule symboles, bascule pavé numérique, bascule lettres.
- * Drawn on canvas — like the rest of the keyboard's control icons — rather than with XML vector
- * drawables or raw glyph codepoints, so every device renders the exact same shape (see the
- * matching note on AynehaKeyboardView's icon methods).
+ * Barre de l'aide à la saisie, au-dessus des touches : pendant la frappe en AYNEHA, elle montre
+ * jusqu'à 3 mots AYNEHA proposés. Le meilleur est au milieu (en orange), le 2e à droite, le 3e à
+ * gauche (sens de lecture de AYNEHA). Sans mot proposé, la barre reste vide.
+ * Les anciens raccourcis (réglages, symboles, chiffres, lettres) sont retirés : les touches du
+ * clavier donnent déjà accès à chaque page, et les réglages s'ouvrent depuis l'application.
  */
 class AynehaToolbarView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    var onSettings: (() -> Unit)? = null
-    var onSwitchView: ((String) -> Unit)? = null
     var hapticEnabled: Boolean = true
+
+    /** Mots proposés (au plus 3). Liste vide = barre vide. */
+    var suggestions: List<MotPropose> = emptyList()
+        set(value) { if (field != value) { field = value; invalidate() } }
+    var onSuggestion: ((MotPropose) -> Unit)? = null
+    /** Appui long sur un mot proposé du dictionnaire personnel : le retirer. */
+    var onSuggestionLongue: ((MotPropose) -> Unit)? = null
+    private var debutAppui = 0L
 
     init {
         layoutDirection = View.LAYOUT_DIRECTION_LTR
     }
 
     private val typeface: Typeface? = ResourcesCompat.getFont(context, R.font.ayneha_pro)
-    private val iconColor = ContextCompat.getColor(context, R.color.muted_foreground)
 
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        strokeWidth = dp(1.6f)
-        color = iconColor
-    }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val motPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = this@AynehaToolbarView.typeface
         textAlign = Paint.Align.CENTER
-        textSize = dp(15f)
-        color = iconColor
+        color = ContextCompat.getColor(context, R.color.text_primary)
+    }
+    private val separateurPaint = Paint().apply {
+        color = ContextCompat.getColor(context, R.color.border_color)
+        strokeWidth = dp(1f)
+    }
+    private val accent = ContextCompat.getColor(context, R.color.accent_color)
+    private val textePrincipal = ContextCompat.getColor(context, R.color.text_primary)
+
+    /** Case de la barre (sur 3) où va la proposition n° [rang] : milieu, droite, gauche. */
+    private fun caseSuggestion(rang: Int): RectF {
+        val l = width / 3f
+        val col = when (rang) { 0 -> 1; 1 -> 2; else -> 0 }
+        return RectF(col * l, 0f, (col + 1) * l, height.toFloat())
     }
 
-    // Cell 0 = settings, 1 = symbols switch, 2 = numpad switch, 3 = alphabet switch — left to
-    // right, matching the mockup exactly (this bar is NOT mirrored like the key grid below it).
-    private val cellRects = ArrayList<RectF>()
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        cellRects.clear()
-        val cellWidth = w / 4f
-        for (i in 0 until 4) {
-            cellRects.add(RectF(i * cellWidth, 0f, (i + 1) * cellWidth, h.toFloat()))
+    private fun drawSuggestions(canvas: Canvas) {
+        val l = width / 3f
+        canvas.drawLine(l, height * 0.2f, l, height * 0.8f, separateurPaint)
+        canvas.drawLine(2 * l, height * 0.2f, 2 * l, height * 0.8f, separateurPaint)
+        suggestions.forEachIndexed { rang, p ->
+            val r = caseSuggestion(rang)
+            // AYNEHA s'écrit de droite à gauche : on dessine les lettres dans l'ordre visuel.
+            val visuel = StringBuilder(p.mot).reverse().toString()
+            motPaint.textSize = dp(24f)
+            val maxW = r.width() - dp(10f)
+            while (motPaint.measureText(visuel) > maxW && motPaint.textSize > dp(12f)) motPaint.textSize -= dp(1f)
+            motPaint.color = if (rang == 0) accent else textePrincipal
+            val fm = motPaint.fontMetrics
+            canvas.drawText(visuel, r.centerX(), r.centerY() - (fm.ascent + fm.descent) / 2f, motPaint)
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (cellRects.size < 4) return
-
-        drawGear(canvas, cellRects[0])
-        drawGlyphLabel(canvas, cellRects[1], AynehaGlyphs.SYMBOLS_SWITCH)
-        drawMountain(canvas, cellRects[2])
-        drawGlyphLabel(canvas, cellRects[3], AynehaGlyphs.ALPHABET_SWITCH)
-    }
-
-    private fun drawGlyphLabel(canvas: Canvas, rect: RectF, text: String) {
-        val fm = textPaint.fontMetrics
-        val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(text, rect.centerX(), baseline, textPaint)
-    }
-
-    /** Simple cog: a ring with short radial teeth — settings icon. */
-    private fun drawGear(canvas: Canvas, rect: RectF) {
-        val cx = rect.centerX()
-        val cy = rect.centerY()
-        val r = rect.height() * 0.16f
-        canvas.drawCircle(cx, cy, r * 0.42f, strokePaint)
-        canvas.drawCircle(cx, cy, r, strokePaint)
-        val teeth = 8
-        val toothLen = r * 0.55f
-        for (i in 0 until teeth) {
-            val angle = (Math.PI * 2 * i / teeth)
-            val x1 = cx + (r * Math.cos(angle)).toFloat()
-            val y1 = cy + (r * Math.sin(angle)).toFloat()
-            val x2 = cx + ((r + toothLen) * Math.cos(angle)).toFloat()
-            val y2 = cy + ((r + toothLen) * Math.sin(angle)).toFloat()
-            canvas.drawLine(x1, y1, x2, y2, strokePaint)
-        }
-    }
-
-    /** Two overlapping peaks — numeric-pad switch icon (matches the mockup's mountain glyph). */
-    private fun drawMountain(canvas: Canvas, rect: RectF) {
-        val cx = rect.centerX()
-        val cy = rect.centerY()
-        val halfW = rect.height() * 0.30f
-        val halfH = rect.height() * 0.20f
-        val baseY = cy + halfH * 0.5f
-
-        val backPeak = Path()
-        backPeak.moveTo(cx - halfW * 0.15f, baseY)
-        backPeak.lineTo(cx + halfW * 0.55f, cy - halfH)
-        backPeak.lineTo(cx + halfW * 1.15f, baseY)
-        canvas.drawPath(backPeak, strokePaint)
-
-        val frontPeak = Path()
-        frontPeak.moveTo(cx - halfW * 1.15f, baseY)
-        frontPeak.lineTo(cx - halfW * 0.35f, cy - halfH * 0.35f)
-        frontPeak.lineTo(cx + halfW * 0.45f, baseY)
-        canvas.drawPath(frontPeak, strokePaint)
-
-        canvas.drawLine(cx - halfW * 1.15f, baseY, cx + halfW * 1.15f, baseY, strokePaint)
+        if (suggestions.isNotEmpty()) drawSuggestions(canvas)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP) {
-            val index = cellRects.indexOfFirst { it.contains(event.x, event.y) }
-            if (index >= 0) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) debutAppui = event.eventTime
+        if (event.actionMasked == MotionEvent.ACTION_UP && suggestions.isNotEmpty()) {
+            val rang = suggestions.indices.firstOrNull { caseSuggestion(it).contains(event.x, event.y) }
+            if (rang != null) {
+                val p = suggestions[rang]
                 if (hapticEnabled) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                when (index) {
-                    0 -> onSettings?.invoke()
-                    1 -> onSwitchView?.invoke("symbols_page1")
-                    2 -> onSwitchView?.invoke("numpad")
-                    3 -> onSwitchView?.invoke("alphabet")
-                }
+                if (event.eventTime - debutAppui >= APPUI_LONG_MS && p.perso) onSuggestionLongue?.invoke(p)
+                else onSuggestion?.invoke(p)
             }
+            return true
         }
         return true
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    private companion object { const val APPUI_LONG_MS = 500L }
 }

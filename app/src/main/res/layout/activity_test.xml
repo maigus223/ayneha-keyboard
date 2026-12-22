@@ -49,7 +49,7 @@
         android:textSize="46.8sp"
         android:textCursorDrawable="@drawable/cursor_accent"
         android:inputType="textMultiLine|textNoSuggestions"
-        android:hint=" …" />
+        android:hint="􏾝􏾍 􏾲􏾠􏾌􏾢􏾚…" />
 
     <!-- Toolbar: réglages + bascule symboles/pavé numérique/lettres — pinned above the key
          grid, same as the mockup, populated in code (see TestActivity). -->

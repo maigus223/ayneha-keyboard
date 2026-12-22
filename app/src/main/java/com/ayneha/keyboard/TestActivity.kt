@@ -55,10 +55,11 @@ class TestActivity : AppCompatActivity(), KeyboardActionListener {
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         )
 
+        AynehaSuggestions.charger(this)
         toolbarView = AynehaToolbarView(this).apply {
             hapticEnabled = haptic
-            onSettings = { startActivity(Intent(this@TestActivity, SettingsActivity::class.java)) }
-            onSwitchView = { targetView -> keyboardView.switchToView(targetView) }
+            onSuggestion = { choisirMot(it) }
+            onSuggestionLongue = { AynehaSuggestions.oublier(it.mot); majSuggestions() }
         }
         val toolbarContainer = findViewById<FrameLayout>(R.id.toolbarContainer)
         toolbarContainer.addView(
@@ -75,6 +76,8 @@ class TestActivity : AppCompatActivity(), KeyboardActionListener {
     // -----------------------------------------------------------------
 
     override fun onText(text: String) {
+        // Fin d'un mot (espace, ponctuation...) : le mot AYNEHA tapé va au dictionnaire personnel.
+        if (!AynehaSuggestions.continueLeMot(text)) AynehaSuggestions.apprendre(AynehaSuggestions.motEnCours(texteAvantCurseur()).first)
         val start = compositionZone.selectionStart.coerceAtLeast(0)
         val end = compositionZone.selectionEnd.coerceAtLeast(0)
         compositionZone.text.replace(minOf(start, end), maxOf(start, end), text)
@@ -97,6 +100,7 @@ class TestActivity : AppCompatActivity(), KeyboardActionListener {
                 }
             }
             "enter" -> {
+                AynehaSuggestions.apprendre(AynehaSuggestions.motEnCours(texteAvantCurseur()).first)
                 val start = compositionZone.selectionStart.coerceAtLeast(0)
                 compositionZone.text.insert(start, "\n")
                 forceFullBidiRelayout(start + 1)
@@ -117,6 +121,38 @@ class TestActivity : AppCompatActivity(), KeyboardActionListener {
         val fresh: Editable = SpannableStringBuilder(compositionZone.text)
         compositionZone.setText(fresh, TextView.BufferType.EDITABLE)
         compositionZone.setSelection(cursorPos.coerceIn(0, compositionZone.text.length))
+        majSuggestions()
+    }
+
+    // -----------------------------------------------------------------
+    // Aide à la saisie (même fonctionnement que dans le clavier du téléphone)
+    // -----------------------------------------------------------------
+
+    private fun texteAvantCurseur(): CharSequence {
+        val fin = compositionZone.selectionStart.coerceAtLeast(0)
+        return compositionZone.text.subSequence(maxOf(0, fin - MOT_MAX_UNITES), fin)
+    }
+
+    /** Montre les mots qui commencent par le mot AYNEHA juste avant le curseur (barre vide sinon). */
+    private fun majSuggestions() {
+        if (!::toolbarView.isInitialized) return
+        if (compositionZone.selectionStart != compositionZone.selectionEnd) { toolbarView.suggestions = emptyList(); return }
+        toolbarView.suggestions = AynehaSuggestions.proposer(AynehaSuggestions.motEnCours(texteAvantCurseur()).first)
+    }
+
+    /** Remplace le mot en cours par le mot choisi, suivi d'une espace. */
+    private fun choisirMot(p: MotPropose) {
+        val fin = compositionZone.selectionStart.coerceAtLeast(0)
+        val (_, unites) = AynehaSuggestions.motEnCours(texteAvantCurseur())
+        val nouveau = AynehaSuggestions.envelopper(p.mot) + " "
+        compositionZone.text.replace(fin - unites, fin, nouveau)
+        AynehaSuggestions.apprendre(p.mot)
+        forceFullBidiRelayout(fin - unites + nouveau.length)
+    }
+
+    private companion object {
+        /** Unités UTF-16 lues avant le curseur pour trouver le mot en cours (40 lettres AYNEHA). */
+        const val MOT_MAX_UNITES = 160
     }
 
     override fun onSwitchView(targetView: String) {

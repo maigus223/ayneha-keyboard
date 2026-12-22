@@ -70,6 +70,31 @@
         android:textColor="#FF000000"
         android:textSize="16sp" />
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Mon dictionnaire"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/txtPerso"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:text="Les mots AYNEHA que vous tapez sont gardés dans ce téléphone pour vous être proposés. Appui long sur un mot proposé pour le retirer."
+        android:textColor="@color/muted_foreground"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnEffacerPerso"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:text="Effacer mon dictionnaire" />
+
     <Button
         android:id="@+id/btnSystemSettings"
         android:layout_width="match_parent"
